@@ -1,0 +1,507 @@
+\pdfoutput=1
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+
+\usepackage[margin=0.85in,headheight=14pt]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,longtable,array,calc}
+\usepackage{pdflscape}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{xurl}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{float}
+\usepackage[hidelinks,unicode]{hyperref}
+
+\definecolor{accent}{HTML}{1F3A5F}
+\definecolor{rulegray}{HTML}{CCCCCC}
+\definecolor{quotebg}{HTML}{F6F8FA}
+
+\hypersetup{
+  pdftitle={How Flexible Is Mixture-of-Experts Routing? Feasibility, Complexity, and Empirical Limits},
+  pdfauthor={Imad Bulji\'c},
+  pdfsubject={Mixture-of-Experts routing feasibility, complexity, memory floor, and empirical limits},
+  pdfkeywords={Mixture-of-Experts, expert parallelism, load balancing, expert substitution, routing feasibility},
+  pdfcreator={},
+  pdfproducer={},
+  colorlinks=true,
+  linkcolor=accent,
+  citecolor=accent,
+  urlcolor=accent
+}
+
+% Headings are explicitly numbered in the manuscript; disable double LaTeX numbering
+\setcounter{secnumdepth}{0}
+
+\titleformat{\section}{\large\bfseries\color{accent}}{}{0pt}{}[\vspace{2pt}\titlerule]
+\titleformat{\subsection}{\normalsize\bfseries\color{accent}}{}{0pt}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{14pt plus 3pt minus 2pt}{6pt plus 2pt}
+\titlespacing*{\subsection}{0pt}{10pt plus 2pt minus 2pt}{4pt plus 1pt}
+\titlespacing*{\subsubsection}{0pt}{8pt plus 2pt minus 1pt}{3pt plus 1pt}
+
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+\setlength{\parindent}{0pt}
+\emergencystretch=2.5em
+\sloppy
+
+\providecommand{\real}[1]{#1}
+\providecommand{\tightlist}{\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}}
+
+\theoremstyle{definition}
+\newtheorem*{thmA}{Theorem 1A}
+\newtheorem*{thmB}{Theorem 1B}
+\newtheorem*{thmC}{Theorem 2A}
+\newtheorem*{thmD}{Theorem 1C}
+
+% Running header/footer for body pages
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{gray}How Flexible Is Mixture-of-Experts Routing?}
+\fancyhead[R]{\small\color{gray}Imad Bulji\'c}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Clean academic blockquote styling
+\renewenvironment{quote}{%
+  \par\vspace{6pt}%
+  \list{}{\leftmargin=1.2em\rightmargin=1.2em}%
+  \item\relax\small
+}{\endlist\par\vspace{6pt}}
+
+% Code listing environment for reproduction commands
+\usepackage{fvextra}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines=true,breakanywhere=true,fontsize=\footnotesize,frame=single,rulecolor=\color{rulegray}}
+\newenvironment{Shaded}{}{}
+\newcommand{\NormalTok}[1]{#1}
+\newcommand{\CommentTok}[1]{\color{gray}\textit{#1}}
+\newcommand{\KeywordTok}[1]{\bfseries #1}
+\newcommand{\BuiltInTok}[1]{#1}
+\newcommand{\StringTok}[1]{#1}
+\newcommand{\VariableTok}[1]{#1}
+\newcommand{\ExtensionTok}[1]{#1}
+\newcommand{\AttributeTok}[1]{#1}
+\newcommand{\OperatorTok}[1]{#1}
+\newcommand{\FunctionTok}[1]{#1}
+
+\begin{document}
+
+\thispagestyle{plain}
+
+\begin{center}
+{\small\color{gray} Preprint \quad\textbullet\quad 18 December 2026 \quad\textbullet\quad Version 1.4.1}\\[10pt]
+{\LARGE\bfseries\raggedright How Flexible Is Mixture-of-Experts Routing? Feasibility, Complexity, and Empirical Limits\par}\vspace{10pt}
+{\large\bfseries Imad Bulji\'c}\quad{\small\href{https://orcid.org/0009-0009-2723-2315}{ORCID: 0009-0009-2723-2315}}\\[3pt]
+{\small Polytechnic Faculty, University of Zenica, Bosnia and Herzegovina}\\
+{\small\href{mailto:imad.buljic@unze.ba}{imad.buljic@unze.ba}}
+\end{center}
+
+\vspace{-4pt}
+\begin{abstract}
+\textbf{How much freedom do we have to change expert routing without significantly changing the model's output, and can we use that freedom to improve load balancing?} We study this question for mixture-of-experts (MoE) models, where each token is sent to a few experts and the slowest GPU sets each layer's latency. Replicating experts or routing tokens differently can reduce overload, but only if outputs stay close to nominal.
+
+For factorized route sets with arbitrary expert replicas, we give an exact feasibility test and polynomial-time schedule. For coupled routes, we separate tractable cases from NP-complete and hard-to-approximate ones and give deterministic rounding with a worst-case guarantee. Under static fixed placement with uniformly sized GPU-resident expert weights, we also prove a memory floor: when experts are stored in full and tokens keep their assigned experts, any worst-case guarantee on peak GPU load forces an average per-GPU number of expert copies that depends on the model, not on the number of GPUs.
+
+On frozen OLMoE-1B-7B, 7.42 million offline evaluations show that per-layer filters fail when four layers change together. In the same-metric comparison in the specified router-score Gumbel arm, the naive independent single-layer TV filter violates the four-layer TV tolerance on 17.71\% of replayed chains, while jointly TV-verified schedules show 0.00\% violations in same-cohort in-sample replay (not unseen workloads). A single-target probability filter violates the full-vocabulary TV tolerance on 80.21\%. Enforcing the tolerance jointly leaves roughly 6.5 to 7.1 of the 8 active experts mandatory in boxes constructed from the tested 32-candidate pools on this model, the empirical Certificate-Core Dilemma. An idealized simulator shows little load-balancing relief; at loose tolerance a random-swap control matches the filter, so causality is unresolved. This is a theory and measurement preprint; no production-speedup or deployability claim is made.
+\end{abstract}
+
+\noindent{\small\textbf{Keywords:} Mixture-of-Experts; expert parallelism; load balancing; expert substitution; routing feasibility.}
+
+\noindent{\small\textbf{Companion:} A 54-page Technical Supplement with full proofs, detailed tables, and reproducibility inventory is available at \url{https://doi.org/10.5281/zenodo.25340424} and \url{https://github.com/Buljic/moe-routing-flexibility}.}
+
+\vspace{4pt}
+
+\subsection{1. Introduction}\label{introduction}
+
+Sparse mixture-of-experts (MoE) transformers decouple total parameter count from per-token compute by activating \(k\) of \(N\) experts per layer \cite{lepikhin2021,fedus2022,muennighoff2024}. Under expert parallelism (EP), the \(N\) experts are distributed across \(P\) accelerator ranks, and each layer waits for the slowest rank after dispatch and before combine. Uniform routing spreads work evenly. Concentrated routing, whether caused by workload skew, domain shift, or repetitive prompts \cite{huang2026a,fei2026}, overloads a small set of ranks while the others sit idle.
+
+Serving systems address this skew in two ways. \textbf{Exact-route balancing} keeps each token's nominal experts and reduces imbalance through expert replication, replica assignment, or placement \cite{deepseekai2024,zhao2026,li2026-wang,wei2026,yao2026,peng2026,deepseekai2025,yu2025,li2026-jia,wu2026d,wang2026c}. \textbf{Redirection and folding} instead change which experts a token uses, for example by dropping overflow tokens, expanding local candidates, balancing router scores, or remapping similar experts \cite{he2026,shahout2025,wu2026a,wu2026b,gupta2024,fu2026}. Redirection can create flexibility without extra expert copies, but it is useful only if the new route preserves model behavior closely enough.
+
+This paper separates two questions that are often mixed together. The first concerns \emph{supplied admissibility}: a scheduler is given a set of acceptable routes for each token, and we ask what load bounds are achievable under a fixed expert placement. The second concerns \emph{measured flexibility}: for a frozen checkpoint, how large are the route sets whose simultaneous substitution across layers keeps the full next-token distribution within a small total-variation (TV) tolerance? Earlier work reports single-layer counterfactual routing gains on fragile tokens \cite{yoon2026} and corpus-average NLL substitutability \cite{sakthivel2026}, while sound quantization-based routing certificates can bind on most production traffic \cite{wei2026b}. Intervention studies on OLMoE report no routing-specific self-repair under matched noise, error-amplifying downstream router cascades, late-layer sensitivity, and shared-backbone control of residual exposure \cite{hajahmed2026,caruzzo2026,anonymous2026}. The two questions in this paper therefore meet at a concrete boundary: a schedule can only exploit the flexibility that the model's output tolerance actually permits.
+
+We address four questions:
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Feasibility:} given factorized route sets and a fixed placement with arbitrary nonempty replica sets, when does a schedule satisfy a peak token-expert rank-load bound?
+\item
+  \textbf{Complexity:} for coupled route sets, which restricted families are polynomial, and which are NP-complete or hard to approximate?
+\item
+  \textbf{Memory:} under static fixed placement and uniform resident expert weights, what average resident-weight memory floor separates exact routing from substitution?
+\item
+  \textbf{Audit:} on frozen OLMoE-1B-7B, do single-layer output-preserving filters survive composition across four layers, and how large are the resulting mandatory cores?
+\end{enumerate}
+
+\subsubsection{Summary of contributions}\label{summary-of-contributions}
+
+The paper combines three theoretical results, one offline measurement audit, and descriptive simulator evidence.
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Feasibility with replicas (Section 3).} For factorized route sets with fixed mandatory experts, a shared pool of interchangeable experts, and arbitrary nonempty replica sets, Theorem 1A gives an exact network-flow cut test for a peak rank-load bound and an integral polynomial-time schedule.
+\item
+  \textbf{Hardness and rounding (Sections 3 and 4).} For coupled routes, Theorem 1B separates tractable restricted families from NP-complete and approximation-hard cases. Theorem 1C gives deterministic rounding with a worst-case guarantee and exact-arithmetic dual certificates. On 120 trace-derived OLMoE batches, \texttt{LP-\allowbreak{}CE-\allowbreak{}LS} averages 1.011\(\times\) the hybrid exact-verifier reference and matches it on 89/120 batches; the pipeline proves 116/120 optima, including 85 at the LP lower bound.
+\item
+  \textbf{Memory floor (Section 3).} When experts are stored in full and tokens keep their assigned experts, any exact-route system that keeps peak imbalance below a threshold must keep, on average, at least a model-dependent number of expert-weight copies per GPU; the floor does not disappear as more GPUs are added (Theorem 2A).
+\item
+  \textbf{OLMoE audit and mandatory core (Section 6).} Across 7.42 million evaluations on frozen OLMoE-1B-7B layers 12 to 15, applying the independent single-layer \(|dp|\le 0.01\) filter at each layer violates full-vocabulary \(\mathrm{TV}\le 0.01\) on 154 of 192 replayed token chains (80.21\%) in the specified router-score arm. Jointly TV-qualified schedules show 0.00\% observed violations in same-cohort in-sample replay. In boxes constructed from the tested 32-candidate pools at \(\mathrm{TV}\le 0.01\), 6.48 to 7.09 of the 8 active experts remain mandatory: the Certificate-Core Dilemma.
+\end{enumerate}
+
+\textbf{Analytical simulation.} Simulator comparisons are descriptive analytical checks, not serving benchmarks; the Technical Supplement records a withdrawn adaptation pilot.
+
+\subsubsection{Scope boundaries}\label{scope-boundaries}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{No competitive serving claim.} Runtime redirection, score-based balancing, expert folding, factorized rank balancing, exact-route replica balancing, and measured latency modeling are established prior art \cite{he2026,shahout2025,wu2026a,wu2026b,gupta2024,fu2026,deepseekai2025,li2026-wang,li2026-jia,yu2025}. We make no throughput, tail-latency, production-speedup, or deployability claim; The Technical Supplement states the precise boundary.
+\item
+  \textbf{Analytical simulator only.} Simulated layer latencies use an idealized additive compute-and-weight model plus a modeled collective over layers 12 to 15. They omit calibrated GEMM tile padding, launch and dispatch overhead, and measured multi-GPU communication. Python CPU dispatcher runtimes are reported separately and excluded from simulated GPU times. At loose TV, matched noise closely matches the router-score arm, so the causal effect of TV filtering is unresolved.
+\item
+  \textbf{Bounded empirical scope.} The measured core size describes intersections of tested routes inside boxes built from the tested 32-candidate pools under capped greedy search; it is not a global minimum over all certified boxes. Observed \(0.00\%\) TV violations refer to same-cohort in-sample replay of TV-qualified schedules under fixed nominal prefix caches and pinned \texttt{float32} tail precision.
+\item
+  \textbf{Weight model.} Theorem 2A applies only to uniformly sized GPU-resident expert copies under static fixed placement; dynamic streaming, heterogeneous precision, offload, and elastic placement lie outside that model.
+\end{itemize}
+
+% Section separator
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.94\linewidth]{figures/fig1_replication_vs_substitution.pdf}
+\caption{Two ways to reduce expert overload. Replication places an expert copy on a second, less-loaded GPU while keeping the route fixed; substitution sends the token to a different acceptable expert and must preserve the output tolerance.}
+\label{fig:fig1-replication-vs-substitution}
+\end{figure}
+
+
+\subsection{2. Related work and scope}\label{related-work}
+MoE serving systems balance expert load either by keeping each token's chosen experts fixed and replicating or placing those experts, or by redirecting tokens to alternate experts. Exact-route replication and placement appear in DeepSeek EPLB \cite{deepseekai2024}, LPLB \cite{deepseekai2025}, METRO \cite{yu2025}, TEMPO \cite{li2026-jia}, RankCast \cite{fu2026}, Relief \cite{li2026-wang}, and CRAFT \cite{zhao2026}; runtime rerouting and folding appear in Capacity-Aware Inference \cite{he2026}, SERE \cite{wu2026a}, ExFold \cite{wu2026b}, and Lynx \cite{gupta2024}. Classic capacitated assignment and LP rounding provide the scheduling background. Empirical studies report single-layer counterfactual routing gains, average NLL substitutability, quantization-based routing certificates, and OLMoE intervention results under matched noise and shared-backbone controls \cite{yoon2026,sakthivel2026,wei2026b,hajahmed2026,caruzzo2026,anonymous2026}. Our contribution is the exact contract between supplied admissible routes, fixed placement, and output distribution: Sections 3 and 4 give the scheduling theory, and Section 6 measures how much output-preserving flexibility remains in one frozen OLMoE checkpoint. Technical proofs, complete bibliography, and simulator sweeps are in the Technical Supplement.
+
+\subsection{3. Formal contracts and feasibility theory}\label{formal-contracts-and-feasibility-theory}
+Each token \(t\) is supplied with a set of admissible routes over \(N\) experts; a factorized set fixes mandatory experts \(F_t\), an optional pool \(U_t\), and \(s_t\) remaining slots, while a coupled set lists complete allowed routes. Each expert \(e\) has a fixed nonempty set of replica ranks \(\Phi(e)\subseteq[P]\), with total replica overhead \(R=\sum_e (|\Phi(e)|-1)\); the scheduler chooses a route and one replica rank per routed expert so that no rank exceeds a load cap \(C\). We write \(|dp|\) for the absolute difference between the nominal and edited probability of the target token, \(\rho=\max_p L_p/(kB/P)\) for the peak-to-mean rank-load ratio, and \(M\) for the maximum per-rank load contributed by one token-route assignment; \(\mathrm{TV}\) denotes total variation between next-token distributions. The results below separate the factorized case from the harder coupled case and state a resident-weight memory floor. Formal definitions, proof details, and finite checks are in the Technical Supplement.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.94\linewidth]{figures/fig2_factorized_vs_coupled.pdf}
+\caption{Route-set structure. A factorized set fixes mandatory experts and fills remaining slots independently from a shared pool; a coupled set allows only complete listed routes, so individual experts from different routes cannot be combined freely.}
+\label{fig:fig2-factorized-vs-coupled}
+\end{figure}
+
+\subsubsection{Theorem 1A: factorized feasibility}\label{factorized-feasibility-with-replicas}
+\begin{thmA}
+Let \(\Phi: [N] \to 2^{[P]} \setminus \{\emptyset\}\) be any fixed, nonempty expert-to-rank replica placement, and for each rank subset \(Q \subseteq [P]\) define the trapped expert set \(E(Q) = \{ e \in [N] : \Phi(e) \subseteq Q \}\). Suppose each token \(t \in [B]\) is supplied with a factorized logical admissible set \((F_t, U_t, s_t)\) with \(F_t \cap U_t = \emptyset\) and \(|F_t| + s_t = k\) and \(s_t \in \mathbb{Z}_{\ge 0}\). Fix an integer capacity \(C \in \mathbb{Z}_{\ge 0}\). A schedule with peak token-expert rank load \(\max_{p \in [P]} L_p \le C\) exists if and only if for every \(Q \subseteq [P]\), \[
+\sum_{t=1}^B \Bigl( |F_t \cap E(Q)| + \max\bigl(0,\ s_t - |U_t \setminus E(Q)|\bigr) \Bigr) \le C\,|Q|.
+\] Also, feasibility and an optimal integral schedule are computable in polynomial time by max flow on a network with \(2B + N + P + 2\) vertices and \(2B + P + N + R + \sum_{t=1}^B (|F_t| + |U_t|)\) edges.
+
+\end{thmA}
+
+\textbf{In words.} For every set \(Q\) of ranks, count the assignments that must land inside \(Q\): mandatory experts whose replica sets lie entirely in \(Q\), plus flexible slots that cannot be filled by an expert outside \(Q\). A load cap \(C\) is feasible exactly when this forced load is at most \(C|Q|\) for every \(Q\). The max-flow construction turns a feasible flow into an integral route and replica assignment, and the cut condition is the obstruction when no such flow exists.
+
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/fig3_maxflow_graph.pdf}
+\caption{The max-flow network behind Theorem 1A. Token nodes, expert nodes, and rank-replica nodes carry the forced-load and replica constraints; a feasible integral flow is a valid schedule and min-cut gives the obstruction.}
+\label{fig:fig3-maxflow-graph}
+\end{figure}
+
+\subsubsection{Theorem 1B: coupled complexity}\label{complexity-of-coupled-route-sets}
+\begin{thmB}
+Let each token \(t \in [B]\) have an explicit coupled admissible set \(\mathcal{A}_t \subseteq \binom{[N]}{k}\) under fixed placement \(\Phi\) and with integer capacity \(C \in \mathbb{Z}_{\ge 0}\). Over the following restricted families:
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  If \(k = 1\) (arbitrary \(|\mathcal{A}_t|, C, R\)), or if \(|\mathcal{A}_t| \le 2\), \(C = 1\), and \(R = 0\) (after discarding any route placing two experts on the same rank), exact makespan feasibility is in \(\mathbf{P}\).
+\item
+  For every fixed \(k \ge 2\) and \(C \ge 2\), already with \(|\mathcal{A}_t| = 2\) and \(R = 0\), deciding whether a schedule achieves \(\max_p L_p \le C\) is \(\mathbf{NP}\)-complete, and approximating the minimum makespan within any factor strictly better than \((C+1)/C\) is \(\mathbf{NP}\)-hard (strictly better than \(3/2\) at \(C=2\)).
+\item
+  For each fixed \(k \ge 2\), with \(|\mathcal{A}_t| \le 2\), \(C = 1\), and two resident copies per clause expert, deciding feasibility is \(\mathbf{NP}\)-complete.
+\end{enumerate}
+
+\end{thmB}
+
+\textbf{In words.} Coupled route choices make the scheduling problem much harder than factorized routing. In the restricted families considered here, \(k=1\) with arbitrary replicas and zero-replica two-route \(C=1\) are polynomial, while for every fixed \(k\ge2, C\ge2\), two routes per token and no replicas already make feasibility NP-complete and rule out approximations strictly better than \((C+1)/C\). With two dedicated replica ranks per clause expert, \(C=1\) is also NP-complete.
+
+
+\subsubsection{Theorem 2A: memory floor}\label{resident-memory-floor-and-decode-covering}
+\begin{thmC}[Conditional memory separation]
+Work in the static GPU-resident-weight, fixed-placement model with placement \(\Phi\) and total replica overhead \(R \ge 0\) on \(P\) ranks, where every resident expert copy has uniform weight memory \(m_E\).
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Exact-route lower bound (uniform fixed-placement resident weights).} Suppose \(|\mathcal{A}_t| = 1\) for all tokens. For any batch size \(B\), the repeated minimum-replica-union witness batch where all \(B\) tokens select the \(k\)-set \(S\) minimizing \(|U(S)| := |\bigcup_{e \in S} \Phi(e)|\) satisfies \[
+  \rho_{\mathrm{exact}} \ge \max\Bigl(1,\ \frac{P}{k(1 + R/N)}\Bigr),
+  \] and the same lower bound holds in expectation over a common route \(S\) drawn uniformly from \(\binom{[N]}{k}\). Consequently, if a system guarantees \(\rho \le \rho_{\max}\) over any feasible workload class \(\mathcal{W}_B\) containing this repeated minimum-replica-union witness batch (with \(B\) large enough that \(\rho \le \rho_{\max}\) is feasible, noting the separate \(B = 1\) feasibility obstruction whenever \(P > k\rho_{\max}\), where even unlimited replication gives \(\rho \ge P/k\)), the average per-rank resident expert-weight memory must satisfy \[
+  \bar M_{E,\mathrm{exact}} = \frac{N + R}{P}\,m_E \ge \frac{N}{k\rho_{\max}}\,m_E,
+  \] which is independent of \(P\) under these assumptions. Here \(P \ge k\rho_{\max}\) is the regime in which this floor is at least pure sharding (\(N m_E / P\)), with strict separation over pure sharding requiring a sufficient gap at the achieved finite-batch imbalance \(\rho_{\mathrm{achieved}}\).
+\item
+  \textbf{Admissible-route randomized upper bound (conditional).} Suppose \(P \mid N\), \(R = 0\), the placement is balanced (\(N/P\) experts per rank), and each token \(t\) possesses \(D = \lceil P/(k\rho_{\max}) \rceil\) routes such that each route uses \(k\) distinct ranks and the \(D\) rank-sets are pairwise disjoint (forcing \(Dk \le P\)). Route sets may differ across tokens. Independent uniform route selection achieves, with probability at least \(1 - \delta\), \[
+  \rho_{\mathrm{slack}}(0) \le \rho_{\max}\bigl(1 + \varepsilon_B\bigr),
+  \qquad
+  \varepsilon_B = \sqrt{\frac{2D\ln(P/\delta)}{B}} + \frac{2D\ln(P/\delta)}{3B}.
+  \]
+\item
+  \textbf{Deterministic round-robin upper bound (conditional).} If in addition all tokens share a \emph{common} set of \(D\) pairwise rank-disjoint routes, deterministic round-robin achieves \(\rho_{\mathrm{slack}}(0) \le \rho_{\max}(1 + D/B)\).
+\end{enumerate}
+
+At a common guaranteed imbalance \(\rho_{\mathrm{achieved}}\) over \(\mathcal{W}_B\), the ratio between the exact-route memory lower bound and pure sharding (\(N m_E / P\)) is \(P / (k \rho_{\mathrm{achieved}})\).
+
+\end{thmC}
+
+\textbf{In words.} Even with arbitrary replication and any number of ranks, an exact-route system that guarantees peak imbalance at most \(\rho_{\max}\) must keep at least \(N/(k\rho_{\max})\) expert-weight copies per rank on average. This floor does not shrink as ranks are added. The randomized and round-robin upper bounds show when balanced, rank-disjoint routes can approach the floor, subject to the stated placement, distinctness, and finite-batch conditions.
+
+
+\emph{Proof details.} Full proofs of Theorems 1A, 1B, and 2A, including SAT gadgets and finite-batch bounds, are in the Technical Supplement.
+
+\subsubsection{Proof sketches}\label{proof-sketches}
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Theorem 1A.} Build a network from source to token nodes (mandatory and flexible slots), then to expert nodes and replica-rank nodes, with sink capacities \(C\). Feasible integral flows correspond exactly to schedules; the min-cut inequalities are the trapped-expert conditions, and integrality follows from the flow network.
+\item
+  \textbf{Theorem 1B.} The tractable cases reduce to factorized routing or to 2-SAT after discarding routes that put two experts on one rank. For fixed \(k\ge2, C\ge2\), SAT encodings with two routes per token and no replicas give NP-hardness and the \((C+1)/C\) inapproximability gap; the two-replica construction handles the \(C=1\) case.
+\item
+  \textbf{Theorem 1C.} The LP relaxation gives a lower bound. A deterministic conditional-expectations rounding step chooses integral routes, and an exact bipartite max-flow assigns replicas. Bernstein's inequality bounds the tail, giving the stated rounding term; an LP value above the target yields an exact-arithmetic dual infeasibility certificate.
+\item
+  \textbf{Theorem 2A.} Applying Jensen's inequality to the expert loads gives the average resident-copy lower bound. Randomized and round-robin placements provide upper bounds under the stated balanced-placement and rank-disjointness conditions, with finite-batch terms retained explicitly.
+\end{itemize}
+
+\subsection{4. Coupled routing algorithms}\label{coupled-routing-algorithms}
+For coupled route sets, the Technical Supplement gives an exact feasibility verifier and a deterministic LP-CE-LS rounding algorithm with a worst-case guarantee. The main approximation theorem is restated here; algorithms and verification tables are in the Technical Supplement.
+
+\begin{thmD}[Deterministic approximation guarantee]
+For every coupled-route instance \((B, N, P, k, \Phi)\) with \(P \ge 2\) and \(C_{\mathrm{LP}}^* > 0\), \texttt{LP-\allowbreak{}CE-\allowbreak{}LS} (applying classical conditional expectations with exact bipartite max-flow replica extraction and monotone polish) runs in polynomial time in the real-RAM arithmetic model with exact evaluation of the \(\tau = 0\) root \(\delta^*\) and pessimistic-estimator comparisons \(\Phi_t(r)\) and returns a valid integral schedule satisfying \[
+\lceil C_{\mathrm{LP}}^* \rceil \le C_{\mathrm{final}} \le C_{\mathrm{CE}} \le \bigl\lceil (1 + \delta^*) C_{\mathrm{LP}}^* \bigr\rceil \le \left\lceil C_{\mathrm{LP}}^* + \sqrt{2 M C_{\mathrm{LP}}^* \ln P} + \frac{2}{3} M \ln P \right\rceil.
+\] Because \(C_{\mathrm{LP}}^* \le C_{\mathrm{OPT}}\) and \(C_{\mathrm{LP}}^* \ge kB/P\), the approximation ratio is at most \(1 + \sqrt{2A} + \frac{2}{3}A + \frac{P}{kB}\), where \(A = \frac{MP\ln P}{kB}\). The last term accounts for the integer ceiling. The ratio approaches \(1\) as \(B\) grows at fixed \(P\) while remaining consistent with Theorem 1B\textquotesingle s hardness for factors strictly better than \((C+1)/C\) at small constant \(C\).
+
+\end{thmD}
+
+\textbf{In words.} The fractional LP gives a lower bound on the best integral makespan. A deterministic conditional-expectations sweep rounds the fractional route distribution to an integral route choice, and exact bipartite max-flow then assigns replicas. In exact arithmetic, the rounded makespan is at most the ceiling of the LP optimum plus a closed-form concentration term; an LP lower bound above the target also certifies that no integral schedule can meet that target.
+
+
+\emph{Proof details.} The exact-arithmetic rounding proof and verifier results are in the Technical Supplement.
+
+\subsection{5. Experimental setup}\label{experimental-setup-and-simulator}
+We audit a frozen OLMoE-1B-7B checkpoint with \(N=64\) experts and \(k=8\) active experts per token, focusing on layers 12 to 15. The main certification cohort contains 30 validation documents and 480 tracked positions; a separate all-16-layer depth audit uses 32 test documents. The audit uses fixed nominal prefix caches and pinned \texttt{float32} tail precision; shared-router and intervention results are in the Technical Supplement. 
+\subsection{6. Multi-layer compositional audit}\label{multi-layer-compositional-audit}
+
+Does a route that preserves the output at one layer remain safe when several layers change together? This section measures routing flexibility on frozen OLMoE-1B-7B. The depth-margin premise and baseline-control tables are in the Technical Supplement. Section 6.1 defines the protocol, Section 6.2 reports the 7.42-million-evaluation compositional audit across layers 12 to 15, and Section 6.3 interprets the resulting \textbf{Certificate-Core Dilemma}.
+
+
+
+\subsubsection{6.1 Multi-layer certification protocol}\label{multi-layer-certification-protocol}
+
+Here a route is \emph{certified} at tolerance \(\varepsilon\) when substituting it keeps the output distribution within \(\mathrm{TV}\le\varepsilon\) of the nominal output under the fixed-prefix protocol. A \emph{Cartesian box} is the product of per-layer admitted route sets; a \emph{joint chain} is one explicit route sequence across layers; \emph{TV-qualified} means that the route passed the full-distribution check. The \emph{mandatory core} is the intersection of all admitted routes for a token-layer: the experts that every allowed route must execute.
+
+To test whether a multi-layer full-vocabulary distributional certificate holds on frozen OLMoE-1B-7B, we executed offline current-token forced-routing forward passes across layers \(\{12,13,14,15\}\), with fixed nominal prefix KV states and pinned \texttt{float32} tail precision, for all 480 tracked positions in the 30-document validation cohort (7,419,763 total audit evaluations across our two- and four-layer protocol; implementation and fidelity checks in the Technical Supplement).
+
+\textbf{Four candidate arms (32 alternatives + nominal = 33 routes per token-layer):}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{\texttt{real}} (Stage-C Gumbel-top-8): the exact 32 saved Gumbel-top-8 draws inside the top-32 router pool (mean overlap \(4.34/8\) experts with nominal).
+\item
+  \textbf{\texttt{matched\_\allowbreak{}noise}} (Stage-C Gaussian control): the exact 32 saved L2-matched centered-Gaussian draws (mean overlap \(4.44/8\)).
+\item
+  \textbf{\texttt{local\_\allowbreak{}router}} (router-ordered minimal swaps): 12 1-swaps replacing rank-8 (lowest-weight active expert) with runner-up ranks 9 to 20, 8 1-swaps replacing rank-7 with ranks 9 to 16, and 12 2-swaps replacing \texttt{\{rank-7,\ rank-8\}} with top pairs from ranks 9 to 14 (mean overlap \(6.625/8\)).
+\item
+  \textbf{\texttt{local\_\allowbreak{}noise}} (swap-count-matched control): 20 unique random 1-swaps and 12 unique random 2-swaps within the top-32 pool, matching the exact Hamming distance distribution (\(6.625/8\) overlap) while removing router rank ordering.
+\end{enumerate}
+
+\textbf{Numerical precision audit (bf16 vs fp32 tail).} Batched single-token \texttt{bfloat16} passes exhibit a \(0.0018\) to \(0.0132\) self-TV floor from cuBLAS reduction-order ULP differences on logits of magnitude 10 to 20, which would corrupt \(\varepsilon \in \{0.001, 0.005\}\) certificates. We therefore capture exact pinned \texttt{bf16} layer-12 inputs and KV prefixes for all 30 documents, drop layers 0 to 11, and run layers 12 to 15 plus final norm and LM head in \texttt{float32} (\texttt{6.64\ GiB} allocated). This cuts \texttt{max\_\allowbreak{}self\_\allowbreak{}tv} across all 480 tokens to \(1.12 \times 10^{-7}\). Cross-validation against full uncached \texttt{bf16} forward passes on 60 multi-layer chains yields median \(|\mathrm{TV}_{\mathrm{fp32}} - \mathrm{TV}_{\mathrm{bf16}}| = 0.0021\) (mean \(0.0030\)), \(60/60\) (\(1.000\)) top-1 match, and mean \(|dp_{\mathrm{fp32}} - dp_{\mathrm{saved}}| = 0.0027\) across 61,440 single-layer \texttt{real} evaluations.
+
+\textbf{Whole-document \texttt{bf16} KV-coupling diagnostic.} The 7.42M-evaluation sweep performs fixed-prefix, single-step forcing on a current token with an unmodified nominal prefix KV cache. As a separate 120-position, whole-document \texttt{bf16} diagnostic of simultaneous multi-position substitution, we ran full uncached \texttt{bf16} whole-document passes forcing all positions \(0 \dots L-1\) simultaneously across all 30 documents (120 tracked tokens): median TV amplification relative to single-token forcing is \(1.01\times\) (\texttt{local\_\allowbreak{}1swap}, \(+0.0008\) mean TV, top-1 unchanged at \(0.992/0.992\)), \(1.02\times\) (\texttt{local\_\allowbreak{}2swap}, \(+0.0009\) mean TV, top-1 unchanged at \(0.958/0.958\)), and \(1.03\times\) (\texttt{gumbel\_\allowbreak{}real}, \(+0.0049\) mean TV, top-1 \(0.867 \to 0.850\)). These diagnostic medians do not provide a prefill bound or a guarantee under earlier token substitutions, a changed KV cache, another numerical precision, or a multi-step generated sequence; as shown by \cite{anonymous2026}, expert interventions propagate across tokens through attention as well as along the same-token residual stream, making any nominal-prefix certificate conditional on an unchanged prefix cache.
+
+\textbf{Certificate construction (exhaustive checks vs. sampled estimates).} Throughout this section, "exact" refers only to checking every included box combination or listed chain under the pinned \texttt{float32} tail precision and fixed nominal prefix. For every token, arm, and \(\varepsilon \in \{0.001, 0.005, 0.01, 0.05\}\) under full-distribution \(\mathrm{TV}(q, q^*) \le \varepsilon\), we compute: (i) exhaustive 2-layer \(8 \times 8\) and 4-layer \(4^4 = 256\) tensors, (ii) capped greedy construction of 4-layer Cartesian boxes \(\mathcal{A}_{12}^* \times \mathcal{A}_{13}^* \times \mathcal{A}_{14}^* \times \mathcal{A}_{15}^*\) from the 32-candidate pools per layer after a single-layer prefilter, with other routers unforced during that prefilter. The admitted chains were all individually checked on OLMoE. Greedy construction is capped at \(\le 256\) new cross-checks per candidate and box volume \(\le 1,024\). We also compute (iii) a separate Monte-Carlo sampled survival estimate over the \(32^4 = 1,048,576\) product of non-nominal candidate indices (kept distinct from exhaustive evaluations), and (iv) explicit joint 4-layer chain sets \(\mathcal{J}_4\) (up to 48 individually checked chains/token).
+
+% Section separator
+
+
+
+\subsubsection{6.2 Single-layer filter composition failure}\label{single-layer-filter-composition-failure}
+
+We re-executed 108 realized 4-layer EP schedules (\texttt{natural\_\allowbreak{}hetero\ B=64,\ P=64}, 3 seeds \(\times\) 64 tokens = 192 replayed token-chain instances per contract; 5,924 unique chains across all schedules, distinct from the 7,419,763 offline audit evaluations). This check is a \textbf{same-cohort in-sample replay} on the 480-position, 30-document certification cohort, under the pinned \texttt{float32} tail precision and fixed nominal prefix KV cache. Replay counts a TV or \(|dp|\) violation when the measured value exceeds \(\varepsilon + 10^{-6}\).
+
+\begingroup
+\footnotesize\setlength{\tabcolsep}{4.0pt}\renewcommand{\arraystretch}{1.15}
+\begin{longtable}[]{@{}
+>{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.18}}
+>{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.25}}
+>{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.14}}
+>{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.14}}
+>{\raggedleft\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.11}}
+>{\raggedright\arraybackslash}p{(\linewidth - 10\tabcolsep) * \real{0.18}}
+@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Arm / \(\varepsilon\)
+\end{minipage} &
+\begin{minipage}[b]{\linewidth}\raggedright
+Dispatcher Contract
+\end{minipage} &
+\begin{minipage}[b]{\linewidth}\raggedleft
+\texttt{viol\_\allowbreak{}TV} (\(> \varepsilon + 10^{-6}\))
+\end{minipage} &
+\begin{minipage}[b]{\linewidth}\raggedleft
+\texttt{viol\_\allowbreak{}dp} (\(> \varepsilon + 10^{-6}\))
+\end{minipage} &
+\begin{minipage}[b]{\linewidth}\raggedleft
+\texttt{top1\_\allowbreak{}flip}
+\end{minipage} &
+\begin{minipage}[b]{\linewidth}\raggedright
+Mean / Max Realized TV
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{real}, \(\varepsilon=0.01\) & \texttt{single\_\allowbreak{}layer\_\allowbreak{}dp} (non-compositional) & \textbf{80.21\%} & \textbf{42.71\%} & \textbf{10.42\%} & 0.1103 / 0.7483 \\
+\texttt{real}, \(\varepsilon=0.01\) & \texttt{single\_\allowbreak{}layer\_\allowbreak{}tv} (naive 1L TV) & \textbf{17.71\%} & 7.29\% & 0.00\% & 0.0054 / 0.1374 \\
+\texttt{real}, \(\varepsilon=0.01\) & \texttt{ml\_\allowbreak{}cartesian\_\allowbreak{}dp01} (4L exact \texttt{\textbar{}dp\textbar{}}) & \textbf{70.83\%} & \textbf{0.00\%} & \textbf{6.25\%} & 0.0596 / 0.2978 \\
+\texttt{real}, \(\varepsilon=0.01\) & \texttt{ml\_\allowbreak{}cartesian\_\allowbreak{}tv} (4L exact TV) & \textbf{0.00\%} & \textbf{0.00\%} & \textbf{0.00\%} & \textbf{0.0030 / 0.0100} \\
+\texttt{real}, \(\varepsilon=0.01\) & \texttt{ml\_\allowbreak{}joint\_\allowbreak{}chain\_\allowbreak{}tv} (4L exact TV) & \textbf{0.00\%} & \textbf{0.00\%} & \textbf{0.00\%} & \textbf{0.0037 / 0.0100} \\
+\texttt{real}, \(\varepsilon=0.05\) & \texttt{single\_\allowbreak{}layer\_\allowbreak{}dp} & 63.02\% & 26.04\% & 12.50\% & 0.1319 / 0.5373 \\
+\texttt{real}, \(\varepsilon=0.05\) & \texttt{single\_\allowbreak{}layer\_\allowbreak{}tv} & \textbf{59.38\%} & 10.42\% & 2.08\% & 0.0543 / 0.1775 \\
+\texttt{real}, \(\varepsilon=0.05\) & \texttt{ml\_\allowbreak{}cartesian\_\allowbreak{}tv} (4L exact TV) & \textbf{0.00\%} & \textbf{0.00\%} & 1.56\% & \textbf{0.0217 / 0.0498} \\
+\texttt{real}, \(\varepsilon=0.05\) & \texttt{ml\_\allowbreak{}joint\_\allowbreak{}chain\_\allowbreak{}tv} (4L exact TV) & \textbf{0.00\%} & \textbf{0.00\%} & 1.56\% & \textbf{0.0277 / 0.0499} \\
+\texttt{local\_\allowbreak{}router}, \(\varepsilon=0.01\) & \texttt{single\_\allowbreak{}layer\_\allowbreak{}dp} & 67.19\% & 17.71\% & 2.08\% & 0.0273 / 0.2160 \\
+\texttt{local\_\allowbreak{}router}, \(\varepsilon=0.01\) & \texttt{single\_\allowbreak{}layer\_\allowbreak{}tv} & \textbf{30.73\%} & 6.77\% & 0.00\% & 0.0076 / 0.0324 \\
+\texttt{local\_\allowbreak{}router}, \(\varepsilon=0.01\) & \texttt{ml\_\allowbreak{}cartesian\_\allowbreak{}tv} (4L exact TV) & \textbf{0.00\%} & \textbf{0.00\%} & 0.52\% & \textbf{0.0042 / 0.0100} \\
+\texttt{local\_\allowbreak{}router}, \(\varepsilon=0.01\) & \texttt{ml\_\allowbreak{}joint\_\allowbreak{}chain\_\allowbreak{}tv} (4L exact TV) & \textbf{0.00\%} & \textbf{0.00\%} & \textbf{0.00\%} & \textbf{0.0051 / 0.0100} \\
+\texttt{matched\_\allowbreak{}noise}, \(\varepsilon=0.01\) & \texttt{single\_\allowbreak{}layer\_\allowbreak{}dp} & 82.29\% & 43.75\% & 13.02\% & 0.1099 / 0.5980 \\
+\texttt{matched\_\allowbreak{}noise}, \(\varepsilon=0.01\) & \texttt{ml\_\allowbreak{}cartesian\_\allowbreak{}tv} (4L exact TV) & \textbf{0.00\%} & \textbf{0.00\%} & \textbf{0.00\%} & \textbf{0.0022 / 0.0099} \\
+\end{longtable}
+\endgroup
+
+
+
+The main finding is that single-layer filters do not compose across layers. For the specified router-score Gumbel candidate arm (\texttt{real}) at \(B = P = 64\), composing the independent single-layer \texttt{\textbar{}dp\textbar{}\ \textless{}=\ 0.01} filters across layers 12 to 15 violates full-distribution \(\mathrm{TV} \le 0.01\) on \textbf{154 of 192 replayed token-chain instances (\(80.21\%\))} (mean TV \(0.1103\), max TV \(0.7483\)), violating single-target \(|dp| \le 0.01\) on \textbf{\(42.71\%\)}, and flipping the greedy top-1 token on \textbf{\(10.42\%\)}. In the same-metric control, the naive independent single-layer TV filter violates the four-layer TV tolerance on \textbf{17.71\%} of replayed chains, while jointly TV-qualified schedules show \textbf{0.00\%}; across tolerances the naive range is 17.71\% to 59.38\%. The single-target four-layer box control (\texttt{ml\_\allowbreak{}cartesian\_\allowbreak{}dp01}) reduces \(|dp|\) violations to \(0.00\%\) on this replay but still exceeds the replay threshold \(0.01 + 10^{-6}\) in TV on \textbf{\(70.83\%\)} of its replayed instances (max TV \(0.2978\), \(6.25\%\) top-1 flips), showing that single-target probability difference is not a distributional certificate. For TV-qualified schedules (\texttt{ml\_\allowbreak{}cartesian\_\allowbreak{}tv}, \texttt{ml\_\allowbreak{}joint\_\allowbreak{}chain\_\allowbreak{}tv}) in this same-cohort in-sample replay (5,924 unique chains across 108 schedules including failing controls, under pinned \texttt{float32} tail precision and fixed nominal prefix KV caches), the observed TV and \(|dp|\) violation rate is \textbf{\(0.00\%\)} across the replayed arms at \(\varepsilon = 0.01\) and \(0.05\). The saved TV maxima for these schedules are below the corresponding strict thresholds.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.94\linewidth]{figures/fig4_composition_failure.pdf}
+\caption{Single-layer output-preserving filters do not compose across four OLMoE layers. The naive independent single-layer TV filter is included as the same-metric control (17.71\% violations). The specified router-score arm uses 192 replayed token chains per method; jointly verified schedules show no observed violations in same-cohort in-sample replay.}
+\label{fig:fig4-composition-failure}
+\end{figure}
+
+\subsubsection{6.3 The Certificate-Core Dilemma}\label{the-certificate-core-dilemma}
+
+Combining the audit with Theorems 1A and 2A yields the following empirical constraint:
+
+\begin{quote}
+\textbf{The Certificate-Core Dilemma.} On frozen OLMoE-1B-7B, across boxes built from the tested 32-candidate pools at four-layer \(\mathrm{TV} \le 0.01\), an average of \(6.48/8\) experts (\texttt{real}) to \(7.09/8\) experts (\texttt{local\_\allowbreak{}router}) remain in the mandatory core. Only \(0.4\%\) (\texttt{real}) and \(0.0\%\) (\texttt{local\_\allowbreak{}router}) of token-layers have an empty core, compared with \(1.27/8\) core experts and \(48.6\%\) empty cores under the non-compositional single-layer filter. A mandatory expert with one resident copy (\(\Phi(e) = \{p\}\), \(R = 0\)) gives a necessary rank-load floor \(C \ge \sum_t \mathbf{1}[e \in F_t]\) for any allowed route list, including coupled lists and per-layer projections of multi-layer chains. This floor is necessary, not sufficient: Theorem 1A\textquotesingle s full sufficiency needs the actual factorized family, and a measured route intersection does not turn an empirical route list into a factorized contract. Likewise, a common mandatory expert (\(|F_t| \ge 1\)) rules out the pairwise rank-disjoint construction in Theorem 2A, but these audit cores do not establish a lower bound against every substitution method.
+\end{quote}
+
+The \texttt{local\_\allowbreak{}router} generator preserves six slots (ranks 1 to 6) by design, and our capped greedy search (\(\le 256\) cross-checks per candidate, box volume \(\le 1,024\)) over 32-candidate pools cannot identify a global minimum mandatory core over \emph{all} possible certified boxes.
+
+\begin{itemize}
+\tightlist
+\item
+  Perturbing only low-weight tail slots (\texttt{local\_\allowbreak{}router}) achieves higher four-layer box coverage than the swap-count-matched control at \(\mathrm{TV} \le 0.01\) (\(45.0\%\) vs. \(39.8\%\)), while coverage is similar at \(\mathrm{TV} \le 0.05\) (\(95.8\%\) vs. \(96.3\%\)). Protecting ranks 1 to 6 by construction leaves the mandatory core at \(7.09/8\) (\(6.61/8\) at \(\mathrm{TV} \le 0.05\)) and limits EP load relief.
+\item
+  Perturbing broadly (\texttt{real} Gumbel) shrinks the constructed box core markedly only when the distributional tolerance is loosened to \(\mathrm{TV} \le 0.05\) (core drops to \(4.37/8\), expert union rises to \(15.01/64\), 4-layer box coverage reaches \(69.4\%\)), where \texttt{matched\_\allowbreak{}noise} achieves nearly identical core size (\(4.35/8\)) and simulated EP balance.
+\end{itemize}
+
+Whether post-hoc adaptation can reduce this mandatory core without degrading nominal predictions remains open; the Technical Supplement documents the withdrawn pilot.
+
+% Section separator
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.94\linewidth]{figures/fig5_certificate_core.pdf}
+\caption{The empirical Certificate-Core Dilemma. As the tolerance is enforced jointly across four layers, the number of mandatory experts rises from 1.27/8 under a single-layer filter to 6.48-7.09/8 under four-layer TV boxes built from tested candidate pools; the single-layer baseline differs in both metric and compositional scope.}
+\label{fig:fig5-certificate-core}
+\end{figure}
+
+
+\subsection{7. Simulator summary}\label{simulator-summary}
+In the idealized zero-replica analytical simulator, tight TV boxes leave little load-balancing relief: at \(B=64,P=64\), four-layer \(\mathrm{TV}\le0.01\) boxes reduce simulated \(\rho\) from 3.63 to 3.22 (or 3.16 for tested joint chains), while at \(\mathrm{TV}\le0.05\) a matched random-swap control reaches essentially the same simulated imbalance and makespan as the router-score arm (2.33 and 158.9\,us versus 2.34 and 159.0\,us). The causal effect of TV filtering is therefore unresolved. Detailed sweep tables, all finite checks, and the withdrawn adaptation pilot are in the Technical Supplement.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.94\linewidth]{figures/fig6_tolerance_imbalance.pdf}
+\caption{TV tolerance and simulated imbalance in the natural heterogeneous cell. Loose TV reduces simulated peak imbalance, but a matched random-swap control is nearly identical, so the causal effect of TV filtering is unresolved.}
+\label{fig:fig6-tolerance-imbalance}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/fig7_memory_latency.pdf}
+\caption{Resident memory, simulated imbalance, and simulated makespan across selected Technical Supplement Table 2A cells. More memory lowers imbalance, but simulated time is non-monotone; these are analytical simulator cells, not serving benchmarks.}
+\label{fig:fig7-memory-latency}
+\end{figure}
+
+\subsection{8. Discussion and limitations}\label{discussion-and-limitations}
+
+The main boundaries are:
+\begin{itemize}\tightlist
+\item \textbf{Model and layer scope.} All empirical audits use one frozen OLMoE-1B-7B checkpoint on local WikiText-103 splits; multi-layer certification covers layers 12 to 15. Frontier MoE models with shared experts, different gating, or more experts may behave differently \cite{hajahmed2026,caruzzo2026,ali2026}.
+\item \textbf{Analytical simulator.} Simulated timings use an idealized additive compute-and-weight model and a modeled collective; they are descriptive comparisons, not multi-GPU serving measurements. At loose TV, matched noise gives similar results, so these comparisons do not isolate a causal effect of TV filtering.
+\item \textbf{Empirical and replay scope.} The observed mandatory core describes intersections of routes in boxes built from the tested 32-candidate pools under capped greedy search, not a global minimum over all certified boxes. The 0.00\% violation rate is same-cohort in-sample replay under fixed nominal prefix caches and pinned \texttt{float32} tail precision, not an unseen-workload guarantee.
+\item \textbf{Weight model.} Theorem 2A applies to uniformly sized GPU-resident expert copies under static fixed placement; dynamic streaming, heterogeneous precision, offload, and elastic placement lie outside that model. Whether post-hoc adaptation can reduce the mandatory core without degrading predictions remains open; the Technical Supplement records the withdrawn pilot.
+\end{itemize}
+
+\subsection{9. Conclusion}\label{conclusion}
+
+This paper asks how much freedom a fixed-placement MoE system has to choose alternative expert routes without changing the model's output, and what that freedom implies for load balancing.
+
+For supplied factorized route sets and arbitrary fixed, nonempty replica sets, Theorem 1A gives an exact max-flow/min-cut condition for peak rank-load feasibility and an integral polynomial-time schedule. For coupled route sets over restricted families, Theorem 1B separates polynomial cases from NP-complete and approximation-hard cases. Theorem 1C gives a deterministic rounding guarantee with exact-arithmetic LP dual infeasibility certificates. For exact-route systems that guarantee peak imbalance at most \(\rho_{\max}\) over a workload class containing the repeated minimum-replica-union witness batch, under static fixed placement with uniformly sized GPU-resident expert weights, Theorem 2A gives an average per-rank memory floor \([N/(k\rho_{\max})]m_E\) that is independent of the number of ranks.
+
+On frozen OLMoE-1B-7B, single-layer filters did not compose across the tested four layers. In the same-metric comparison, the naive independent single-layer TV filter violated the four-layer tolerance on 17.71\% of replayed chains, while jointly TV-qualified schedules showed 0.00\% observed violations in same-cohort in-sample replay. The single-target probability filter violated the TV tolerance on 154 of 192 replayed token chains (80.21\%). At \(\mathrm{TV}\le0.01\), boxes built from the tested 32-candidate pools under capped greedy search retained a large mandatory core: 6.48 to 7.09 of the 8 active experts on average. In the idealized zero-replica simulator this core gave only small relief over nominal routing. At loose TV, matched noise closely matched the router-score arm, leaving the causal effect of TV filtering unresolved.
+
+These findings are bounded to one frozen model, four tested layers, fixed-prefix in-sample replay, and an analytical simulator; they do not establish a serving-speed benefit.
+
+% Section separator
+
+
+\begin{thebibliography}{99}
+\bibitem{lepikhin2021} D. Lepikhin et al., ``GShard: Scaling giant models with conditional computation and automatic sharding,'' \emph{ICLR 2021}.
+\bibitem{fedus2022} W. Fedus, B. Zoph, and N. Shazeer, ``Switch transformers: Scaling to trillion parameter models with simple and efficient sparsity,'' \emph{Journal of Machine Learning Research}, 23(120), 1-39, 2022.
+\bibitem{muennighoff2024} N. Muennighoff et al., ``OLMoE: Open mixture-of-experts language models,'' arXiv:2409.02060, 2024.
+\bibitem{huang2026a} R. Huang, Q. Wang, H. Huang, Y. Gao, D. Chen, S. Wang, and W. Wang, ``RepetitionCurse: Measuring and understanding router imbalance in mixture-of-experts LLMs under DoS stress,'' \emph{ICML 2026}. arXiv:2512.23995.
+\bibitem{fei2026} Z. Fei, Z. Wang, W. Liu, et al., ``Misrouter: Exploiting routing mechanisms for input-only attacks on mixture-of-experts LLMs,'' arXiv:2605.04446, 2026.
+\bibitem{deepseekai2024} DeepSeek-AI, ``DeepSeek-V3 technical report,'' arXiv:2412.19437, 2024.
+\bibitem{zhao2026} A. Zhao, Z. Cai, Z. Song, L. Yu, H. Fan, J. Wu, Y. Wang, and N. Vijaykumar, ``CRAFT: Fine-grained cost-aware expert replication for efficient mixture-of-experts serving,'' \emph{MLSys 2026}. arXiv:2603.28768.
+\bibitem{li2026-wang} J. Li, M. Wang, and H. So, ``A per-step load-balancing engine for expert-parallel MoE serving,'' arXiv:2611.11402, 2026.
+\bibitem{wei2026} X. Wei, C. Jin, T. Dai, et al., ``UltraEP: Unleash MoE training and inference on rack-scale nodes with near-optimal load balancing,'' arXiv:2606.04101, 2026.
+\bibitem{yao2026} J. Yao, S. K. S. Hari, V. Balaji, S. Damani, I. Jang, P. Viswanath, and C. Kozyrakis, ``MegaFlux: Skew-resilient MoE megakernels via pipelined expert replication,'' arXiv:2610.00671, 2026.
+\bibitem{peng2026} J. Peng, E. Zhang, K. Duan, B. Sheng, M. Li, I. R. Rauch, J. Yang, and J. Yang, ``ISER-MoE: Dynamic in-switch replication of hot experts for load balancing in expert-parallel,'' arXiv:2611.09008, 2026.
+\bibitem{deepseekai2025} DeepSeek-AI, ``LPLB: Linear-programming-based load balancer for expert-parallel MoE serving,'' Open-source repository, \url{https://github.com/deepseek-ai/LPLB}, 2025.
+\bibitem{yu2025} Y. Yu, H. Ma, K. Agarwal, N. Oswald, Q. Huang, H. Linsenmaier, C. Mei, R. Zhao, R. Borkar, B. Darvish Rouhani, D. Nellans, R. Krashinsky, and A. Khandelwal, ``Efficient MoE serving in the memory-bound regime: Balance activated experts, not tokens,'' arXiv:2512.09277, 2025.
+\bibitem{li2026-jia} J. Li, C. Jia, J. Shen, C. Liu, R. Ding, J. Xian, K. He, and C. Song, ``TEMPO: Makespan-aware expert-parallel load balancing across memory- and compute-bound regimes,'' arXiv:2608.13057, 2026.
+\bibitem{wu2026d} Y. Wu, K. Gao, L. Li, and Y. Wu, ``EasyBalance: Cross-layer load balancing in distributed MoE inference,'' \emph{ICML 2026}. arXiv:2608.07964.
+\bibitem{wang2026c} Y. Wang, Y. Wu, X. Wu, J. Cui, W. Cai, Z. Guo, and J. Huang, ``ReaLB: Real-time load balancing for multimodal MoE inference without expert replication,'' arXiv:2604.19503, 2026.
+\bibitem{he2026} S. He, W. Cai, J. Huang, and A. Li, ``Capacity-aware inference: Mitigating the straggler effect in mixture of experts,'' \emph{ICLR 2026}. arXiv:2503.05066.
+\bibitem{shahout2025} R. Shahout, C. Cai, Y. Du, M. Yu, and M. Mitzenmacher, ``From score distributions to balance: Plug-and-play mixture-of-experts routing (LASER),'' arXiv:2510.03293, 2025.
+\bibitem{wu2026a} J. Wu, J. Cheng, F. Lv, O. Dan, and L. Yuan, ``SERE: Similarity-based expert re-routing for efficient batch decoding in MoE models,'' \emph{ICLR 2026}. arXiv:2602.07616.
+\bibitem{wu2026b} J. Wu, Y. Liu, J. Chen, S. Fan, C. Feng, M. Li, L. Zhang, W. Chen, and L. Yuan, ``ExFold: Unified expert folding for training-free MoE prefill-decode acceleration,'' arXiv:2608.24938, 2026.
+\bibitem{gupta2024} V. Gupta, J. H. Ju, K. Sinha, A. Gavrilovska, and A. P. Iyer, ``Lynx: Enabling efficient MoE inference through dynamic batch-aware expert selection,'' arXiv:2411.08982, 2024.
+\bibitem{fu2026} K. Fu, X.-H. Lu, P. Sun, J. Tan, Y. Xie, and X. Cai, ``RankCast: Phase-aware rank balancing in MoE serving,'' arXiv:2611.33542, 2026.
+\bibitem{yoon2026} Y. Yoon, S. Wang, W. Chen, and J. Ok, ``When are experts misrouted? Counterfactual routing analysis in mixture-of-experts language models,'' arXiv:2605.07260, 2026.
+\bibitem{sakthivel2026} G. Sakthivel, J. Wu, A. Rajendra, and G. Radhakrishnan, ``Launch-bound and substitutable: Why three inference optimizations fail to pay off in mixture-of-experts models,'' arXiv:2608.26612, 2026.
+\bibitem{wei2026b} F. Wei and L. Liu, ``What to protect when you quantize a mixture of experts: Pricing the router-preservation instinct across nine MoE families,'' arXiv:2612.13752, 2026.
+\bibitem{hajahmed2026} A. Haj Ahmed and L. Bandarkar, ``Do mixture-of-experts transformers repair routing errors?,'' arXiv:2612.12529, 2026.
+\bibitem{caruzzo2026} C. Caruzzo, D. Yoo, and T. S. Kim, ``Routing divergence is not evidence of behavioral influence in same-weight MoE self-distillation,'' arXiv:2608.15787, 2026.
+\bibitem{anonymous2026} Anonymous, ``MoE routing is not token-local: How expert influence propagates across tokens \& layers,'' Anonymous submission under double-blind review for ICLR 2027. OpenReview: MXNX7MGN5S, \url{https://openreview.net/forum?id=MXNX7MGN5S}, 2026.
+\bibitem{merity2017} S. Merity, C. Xiong, J. Bradbury, and R. Socher, ``Pointer sentinel mixture models,'' \emph{ICLR 2017}.
+\bibitem{ali2026} E. Ali, S. Bibi, M. Moetesum, and F. Shafait, ``What we keep of what we forget: Replacement operators and routing semantics in training-free MoE expert pruning,'' arXiv:2610.41366, 2026.
+\bibitem{huang2026b} E.-M. Huang, A.-C. Chang, B.-C. Jeng, S.-H. Hung, and H. T. Kung, ``Decoding the skew: Distribution-aware MoE inference with adaptive kernel dispatch (DA-MoE),'' arXiv:2607.23099, 2026.
+\end{thebibliography}
+
+\end{document}
